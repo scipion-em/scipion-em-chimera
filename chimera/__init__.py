@@ -182,12 +182,17 @@ class Plugin(pwem.Plugin):
         if cls.answer == "user":
             print("Installing ChimeraX for the current user.")
             # ChimeraX needs a Flathub runtime (org.freedesktop.Platform): a user without Flathub configured gets it
-            # for themselves (no sudo needed), and flatpak installs the runtime with ChimeraX
+            # for themselves (no sudo needed). Installing a bundle, older flatpaks (1.12, Ubuntu 22.04) do not look
+            # for its runtime in Flathub: the runtime the bundle names ("runtime=..." in its metadata) is installed
+            # first, unless it already is (for the user or the whole system)
+            flags = "-y --noninteractive " if unattended else ""
+            bundle = f"ChimeraX-{version}.flatpak"
             flathub = ("flatpak remote-add --user --if-not-exists flathub "
                        "https://dl.flathub.org/repo/flathub.flatpakrepo && ")
-            flatpak_cmd = f"{flathub}flatpak install --user ChimeraX-{version}.flatpak"
-            if unattended:
-                flatpak_cmd = f"{flathub}flatpak install --user -y --noninteractive ChimeraX-{version}.flatpak"
+            runtime = (f"RT=$(grep -a -m1 -o '^runtime=[^[:space:]]*' {bundle} | cut -d= -f2) && "
+                       f"{{ [ -z \"$RT\" ] || flatpak info \"${{RT%%/*}}//${{RT##*/}}\" > /dev/null 2>&1 || "
+                       f"flatpak install --user {flags}flathub \"${{RT%%/*}}//${{RT##*/}}\"; }} && ")
+            flatpak_cmd = f"{flathub}{runtime}flatpak install --user {flags}{bundle}"
         elif cls.answer == "system":
             # Without a terminal sudo cannot ask for a password: it fails at once instead (-n)
             flatpak_cmd = f"sudo {'-n ' if unattended else ''}flatpak install -y ChimeraX-{version}.flatpak"

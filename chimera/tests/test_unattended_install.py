@@ -91,6 +91,12 @@ class TestUnattendedInstall(unittest.TestCase):
         self.assertTrue(any("--noninteractive" in command for command in unattended))
         # The runtime comes from Flathub, added for the user when missing
         self.assertTrue(any("remote-add --user --if-not-exists flathub" in command for command in unattended))
+        # The runtime the bundle names is installed before the bundle, unless it already is
+        install = next(command for command in unattended if "ChimeraX-1.12.flatpak &&" in command)
+        self.assertLess(install.index("grep -a -m1 -o '^runtime="),
+                        install.index("install --user -y --noninteractive ChimeraX-1.12.flatpak"))
+        self.assertIn('flatpak info "${RT%%/*}//${RT##*/}"', install)
+        self.assertIn('flatpak install --user -y --noninteractive flathub "${RT%%/*}//${RT##*/}"', install)
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop(flatpak.LICENSE_VARIABLE, None)
             atATerminal = commands({flatpak.SCOPE_VARIABLE: "user"})
