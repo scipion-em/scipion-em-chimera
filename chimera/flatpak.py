@@ -4,11 +4,15 @@ import subprocess
 
 
 def is_installed(app_id):
-    result = subprocess.run(
-        ["flatpak", "info", "--user", app_id],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL
-    )
+    """ Whether the application is installed, for this user or for the whole system (flatpak info looks at both). """
+    try:
+        result = subprocess.run(
+            ["flatpak", "info", app_id],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+    except OSError:  # no flatpak
+        return False
     return result.returncode == 0
 
 

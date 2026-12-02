@@ -101,3 +101,36 @@ class TestUnattendedInstall(unittest.TestCase):
             os.environ.pop(flatpak.LICENSE_VARIABLE, None)
             atATerminal = commands({flatpak.SCOPE_VARIABLE: "user"})
         self.assertIn("tk_html_widgets", atATerminal[0])
+
+    def test_installedAlreadyOnlyMakesTheLauncher(self):
+        """ ChimeraX installed already (for the user or the whole system, e.g. by an administrator): nothing is
+        downloaded nor asked, but Scipion's launcher chimerax-<version>/bin/ChimeraX is still made. """
+        from chimera import Plugin
+
+        class Env:
+            def __init__(self):
+                self.packages = []
+
+            def addPackage(self, name, **kwargs):
+                self.packages.append((name, kwargs))
+
+        env = Env()
+        with mock.patch("shutil.which", return_value="/usr/bin/flatpak"), \
+                mock.patch("chimera.is_installed", return_value=True), \
+                mock.patch("chimera.ask_install_scope", side_effect=AssertionError("nothing is asked")):
+            Plugin.defineChimeraXInstallation(env, "1.12", default=True)
+        self.assertEqual([name for name, _ in env.packages], ["chimerax"])
+        commands = env.packages[0][1]["commands"]
+        self.assertEqual(len(commands), 1)
+        command, target = commands[0]
+        self.assertIn("chimerax-1.12/bin/ChimeraX", command)
+        self.assertNotIn("getchimera", command)
+        self.assertNotIn("flatpak install", command)
+        self.assertEqual(target, os.path.join("bin", "ChimeraX"))
+
+    def test_installedLooksAtUserAndSystem(self):
+        with mock.patch.object(flatpak.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            self.assertTrue(flatpak.is_installed("edu.ucsf.rbvi.ChimeraX"))
+        self.assertEqual(run.call_args[0][0], ["flatpak", "info", "edu.ucsf.rbvi.ChimeraX"])
+        with mock.patch.object(flatpak.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertFalse(flatpak.is_installed("edu.ucsf.rbvi.ChimeraX"))

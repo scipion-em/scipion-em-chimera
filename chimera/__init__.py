@@ -172,9 +172,20 @@ class Plugin(pwem.Plugin):
 
         # print("Flatpak is installed.")
 
+        launcher = (f"mkdir -p chimerax-{version}/bin &&\
+                 echo 'flatpak run {CHIMERA_FLATPAK_ID} $*'> chimerax-{version}/bin/ChimeraX &&\
+                 chmod +x chimerax-{version}/bin/ChimeraX")
+        extractionDir = os.path.join("bin", "ChimeraX")
+        if tarDir:
+            extractionDir = os.path.join("..", tarDir, extractionDir)
+
         if is_installed(CHIMERA_FLATPAK_ID):
-            print(
-                f"{CHIMERA_FLATPAK_ID} already installed. No Binary installed")
+            # Installed already, for this user or the whole system (e.g. by an administrator): nothing is
+            # downloaded nor asked, but Scipion still needs its launcher, chimerax-<version>/bin/ChimeraX
+            print(f"{CHIMERA_FLATPAK_ID} already installed: only its launcher for Scipion is made.")
+            from scipion.install.funcs import VOID_TGZ
+            env.addPackage('chimerax', version=version, tar=VOID_TGZ, default=default,
+                           commands=[(f"cd .. && {launcher}", extractionDir)])
             return
 
         if cls.answer is None:
@@ -206,19 +217,13 @@ class Plugin(pwem.Plugin):
         getchimera_script = os.path.join(
             os.path.dirname(__file__), "getchimera.py")
 
-        extractionDir = finalDir = os.path.join("bin", "ChimeraX")
-        if tarDir:
-            extractionDir = os.path.join("..", tarDir, extractionDir)
-
         chimera_cmds = [
             ("""cd .. &&\
                 python %s %s""" % (getchimera_script, version),
                 "../ChimeraX-%s.flatpak" % version),
             (f"""cd .. &&\
                  {flatpak_cmd} &&\
-                 mkdir -p chimerax-{version}/bin &&\
-                 echo 'flatpak run {CHIMERA_FLATPAK_ID} $*'> chimerax-{version}/bin/ChimeraX &&\
-                 chmod +x chimerax-{version}/bin/ChimeraX""", extractionDir)]
+                 {launcher}""", extractionDir)]
         # tk_html_widgets only shows the license window: not needed when the license was accepted beforehand
         if not license_accepted_beforehand():
             chimera_cmds.insert(0, ("pip install https://github.com/scipion-em/tk_html_widgets/archive/master.zip", []))
