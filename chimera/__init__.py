@@ -221,9 +221,11 @@ class Plugin(pwem.Plugin):
             ("""cd .. &&\
                 python %s %s""" % (getchimera_script, version),
                 "../ChimeraX-%s.flatpak" % version),
+            # Once installed in flatpak, the downloaded bundle (~440 MB) is not needed any more
             (f"""cd .. &&\
                  {flatpak_cmd} &&\
-                 {launcher}""", extractionDir)]
+                 {launcher} &&\
+                 rm -f ChimeraX-{version}.flatpak""", extractionDir)]
         # tk_html_widgets only shows the license window: not needed when the license was accepted beforehand
         if not license_accepted_beforehand():
             chimera_cmds.insert(0, ("pip install https://github.com/scipion-em/tk_html_widgets/archive/master.zip", []))

@@ -97,6 +97,8 @@ class TestUnattendedInstall(unittest.TestCase):
                         install.index("install --user -y --noninteractive ChimeraX-1.12.flatpak"))
         self.assertIn('flatpak info "${RT%%/*}//${RT##*/}"', install)
         self.assertIn('flatpak install --user -y --noninteractive flathub "${RT%%/*}//${RT##*/}"', install)
+        # The downloaded bundle goes once installed (and only then: last, after the launcher)
+        self.assertTrue(install.rstrip().endswith("rm -f ChimeraX-1.12.flatpak"))
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop(flatpak.LICENSE_VARIABLE, None)
             atATerminal = commands({flatpak.SCOPE_VARIABLE: "user"})
