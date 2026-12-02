@@ -36,7 +36,7 @@ from pyworkflow import SPA, TOMO, MODELLING
 
 from .constants import (CHIMERA_HOME, ALPHAFOLD_HOME, ALPHAFOLD_DATABASE_DIR,
                         chimeraTARs, V1_11_1, V1_12, CHIMERA_FLATPAK_ID)
-from .flatpak import is_installed, ask_install_scope, given_install_scope
+from .flatpak import is_installed, ask_install_scope
 from pyworkflow.utils import redStr
 
 __version__ = "4.0.1"
@@ -156,19 +156,11 @@ class Plugin(pwem.Plugin):
         import sys
 
 
-        unattended = given_install_scope() is not None
         if shutil.which("flatpak") is None:
             print(redStr("Flatpak is not installed"))
             print(redStr("Please install Flatpak (sudo apt install flatpak) "
                          "and try again."))
-            if not unattended:
-                sys.exit(1)
-            # Installing without a terminal: the installation fails with the message, instead of the whole program
-            from scipion.install.funcs import VOID_TGZ
-            env.addPackage('chimerax', version=version, tar=VOID_TGZ, default=default,
-                           commands=[('echo "Flatpak is not installed: sudo apt install flatpak" >&2 && false',
-                                      "chimerax-%s/bin/ChimeraX" % version)])
-            return
+            sys.exit(1)
 
         # print("Flatpak is installed.")
 
@@ -178,15 +170,12 @@ class Plugin(pwem.Plugin):
             return
 
         if cls.answer is None:
-            cls.answer = given_install_scope() or ask_install_scope()
+            cls.answer = ask_install_scope()
         if cls.answer == "user":
             print("Installing ChimeraX for the current user.")
             flatpak_cmd = f"flatpak install --user ChimeraX-{version}.flatpak"
-            if unattended:
-                flatpak_cmd = f"flatpak install --user -y --noninteractive ChimeraX-{version}.flatpak"
         elif cls.answer == "system":
-            # Without a terminal sudo cannot ask for a password: it fails at once instead (-n)
-            flatpak_cmd = f"sudo {'-n ' if unattended else ''}flatpak install -y ChimeraX-{version}.flatpak"
+            flatpak_cmd = f"sudo flatpak install -y ChimeraX-{version}.flatpak"
         else:
             print("Installation cancelled.")
             sys.exit(0)
