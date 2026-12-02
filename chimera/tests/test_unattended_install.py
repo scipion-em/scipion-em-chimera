@@ -67,3 +67,31 @@ class TestUnattendedInstall(unittest.TestCase):
             from chimera import Plugin
             with self.assertRaises(SystemExit):
                 Plugin.defineChimeraXInstallation(mock.Mock(), "1.12", default=True)
+
+    def test_acceptedLicenseNeedsNoLicenseWindowPackage(self):
+        """ tk_html_widgets only shows the license window: installed only when that window may open. """
+        from chimera import Plugin
+
+        class Env:
+            def __init__(self):
+                self.packages = []
+
+            def addPackage(self, name, **kwargs):
+                self.packages.append((name, kwargs))
+
+        def commands(environ):
+            env = Env()
+            with mock.patch.dict(os.environ, environ), mock.patch("shutil.which", return_value="/usr/bin/flatpak"), \
+                    mock.patch("chimera.is_installed", return_value=False), mock.patch.object(Plugin, "answer", None):
+                Plugin.defineChimeraXInstallation(env, "1.12", default=True)
+            return [command for command, _ in env.packages[0][1]["commands"]]
+
+        unattended = commands({flatpak.SCOPE_VARIABLE: "user", flatpak.LICENSE_VARIABLE: "1"})
+        self.assertFalse(any("tk_html_widgets" in command for command in unattended))
+        self.assertTrue(any("--noninteractive" in command for command in unattended))
+        # The runtime comes from Flathub, added for the user when missing
+        self.assertTrue(any("remote-add --user --if-not-exists flathub" in command for command in unattended))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(flatpak.LICENSE_VARIABLE, None)
+            atATerminal = commands({flatpak.SCOPE_VARIABLE: "user"})
+        self.assertIn("tk_html_widgets", atATerminal[0])
