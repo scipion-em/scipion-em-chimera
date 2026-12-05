@@ -10,8 +10,13 @@ from setuptools import setup, find_packages
 # To use a consistent encoding
 from codecs import open
 from os import path
-from chimera import __version__
+import re
 here = path.abspath(path.dirname(__file__))
+
+# The version is read from the package's file, not imported: importing chimera imports pwem, which pip's isolated
+# build environment does not have
+with open(path.join(here, 'chimera', '__init__.py'), encoding='utf-8') as f:
+    __version__ = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']', f.read(), re.M).group(1)
 
 # Get the long description from the README file
 with open(path.join(here, 'README.rst'), encoding='utf-8') as f:
