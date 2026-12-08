@@ -30,7 +30,7 @@ class TestUnattendedInstall(unittest.TestCase):
                 mock.patch.dict(sys.modules, {"tkinter": None}):
             with self.assertRaises(SystemExit) as finished:
                 getchimera.getChimeraX("1.12")
-        download.assert_called_once_with("1.12")
+        download.assert_called_once_with("1.12", None)
         self.assertIn(finished.exception.code, (None, 0))
 
     def test_failedDownloadFails(self):
@@ -54,7 +54,7 @@ class TestUnattendedInstall(unittest.TestCase):
 
         env = Env()
         with mock.patch.dict(os.environ, {flatpak.SCOPE_VARIABLE: "user"}), \
-                mock.patch("shutil.which", return_value=None):
+                mock.patch("shutil.which", return_value=None), mock.patch("chimera.package_for", return_value=None):
             Plugin.defineChimeraXInstallation(env, "1.12", default=True)
         self.assertEqual([name for name, _ in env.packages], ["chimerax"])
         command = env.packages[0][1]["commands"][0][0]
@@ -62,7 +62,8 @@ class TestUnattendedInstall(unittest.TestCase):
         self.assertTrue(command.endswith("false"))
 
     def test_withoutFlatpakAtATerminalStillExits(self):
-        with mock.patch.dict(os.environ, {}, clear=False), mock.patch("shutil.which", return_value=None):
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch("shutil.which", return_value=None), \
+                mock.patch("chimera.package_for", return_value=None):
             os.environ.pop(flatpak.SCOPE_VARIABLE, None)
             from chimera import Plugin
             with self.assertRaises(SystemExit):
@@ -82,7 +83,8 @@ class TestUnattendedInstall(unittest.TestCase):
         def commands(environ):
             env = Env()
             with mock.patch.dict(os.environ, environ), mock.patch("shutil.which", return_value="/usr/bin/flatpak"), \
-                    mock.patch("chimera.is_installed", return_value=False), mock.patch.object(Plugin, "answer", None):
+                    mock.patch("chimera.is_installed", return_value=False), mock.patch.object(Plugin, "answer", None), \
+                    mock.patch("chimera.package_for", return_value=None):
                 Plugin.defineChimeraXInstallation(env, "1.12", default=True)
             return [command for command, _ in env.packages[0][1]["commands"]]
 
