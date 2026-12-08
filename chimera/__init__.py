@@ -36,7 +36,8 @@ from pyworkflow import SPA, TOMO, MODELLING
 
 from .constants import (CHIMERA_HOME, ALPHAFOLD_HOME, ALPHAFOLD_DATABASE_DIR,
                         chimeraTARs, V1_11_1, V1_12, CHIMERA_FLATPAK_ID)
-from .flatpak import is_installed, ask_install_scope
+from .flatpak import is_installed, ask_install_scope, given_install_scope, license_accepted_beforehand
+from .distro_package import package_for
 from pyworkflow.utils import redStr
 
 __version__ = "4.0.1"
@@ -151,31 +152,66 @@ class Plugin(pwem.Plugin):
                                    default=False,
                                    tarDir=None):
 
-        # check if flatpak is installed
         import shutil
         import sys
 
+        unattended = given_install_scope() is not None
+        launcher = (f"mkdir -p chimerax-{version}/bin &&\
+                 echo 'flatpak run {CHIMERA_FLATPAK_ID} $*'> chimerax-{version}/bin/ChimeraX &&\
+                 chmod +x chimerax-{version}/bin/ChimeraX")
+        extractionDir = os.path.join("bin", "ChimeraX")
+        if tarDir:
+            extractionDir = os.path.join("..", tarDir, extractionDir)
 
+        if shutil.which("flatpak") is not None and is_installed(CHIMERA_FLATPAK_ID):
+            # Installed already, for this user or the whole system (e.g. by an administrator): nothing is
+            # downloaded nor asked, but Scipion still needs its launcher, chimerax-<version>/bin/ChimeraX
+            print(f"{CHIMERA_FLATPAK_ID} already installed: only its launcher for Scipion is made.")
+            from scipion.install.funcs import VOID_TGZ
+            env.addPackage('chimerax', version=version, tar=VOID_TGZ, default=default,
+                           commands=[(f"cd .. && {launcher}", extractionDir)])
+            return
+
+        package = package_for(version)
+        if package:
+            # UCSF makes a package (.deb or .rpm) for this distribution: unpacked in Scipion's software folder, it
+            # needs no sudo, no flatpak and no Flathub runtime
+            cls.defineChimeraXFromPackage(env, version, package["file"], extractionDir, default)
+            return
+
+        # No package for this distribution (e.g. Ubuntu 20.04): ChimeraX's flatpak
         if shutil.which("flatpak") is None:
             print(redStr("Flatpak is not installed"))
             print(redStr("Please install Flatpak (sudo apt install flatpak) "
                          "and try again."))
-            sys.exit(1)
-
-        # print("Flatpak is installed.")
-
-        if is_installed(CHIMERA_FLATPAK_ID):
-            print(
-                f"{CHIMERA_FLATPAK_ID} already installed. No Binary installed")
+            if not unattended:
+                sys.exit(1)
+            # Installing without a terminal: the installation fails with the message, instead of the whole program
+            from scipion.install.funcs import VOID_TGZ
+            env.addPackage('chimerax', version=version, tar=VOID_TGZ, default=default,
+                           commands=[('echo "Flatpak is not installed: sudo apt install flatpak" >&2 && false',
+                                      "chimerax-%s/bin/ChimeraX" % version)])
             return
 
         if cls.answer is None:
-            cls.answer = ask_install_scope()
+            cls.answer = given_install_scope() or ask_install_scope()
         if cls.answer == "user":
             print("Installing ChimeraX for the current user.")
-            flatpak_cmd = f"flatpak install --user ChimeraX-{version}.flatpak"
+            # ChimeraX needs a Flathub runtime (org.freedesktop.Platform): a user without Flathub configured gets it
+            # for themselves (no sudo needed). Installing a bundle, older flatpaks (1.12, Ubuntu 22.04) do not look
+            # for its runtime in Flathub: the runtime the bundle names ("runtime=..." in its metadata) is installed
+            # first, unless it already is (for the user or the whole system)
+            flags = "-y --noninteractive " if unattended else ""
+            bundle = f"ChimeraX-{version}.flatpak"
+            flathub = ("flatpak remote-add --user --if-not-exists flathub "
+                       "https://dl.flathub.org/repo/flathub.flatpakrepo && ")
+            runtime = (f"RT=$(grep -a -m1 -o '^runtime=[^[:space:]]*' {bundle} | cut -d= -f2) && "
+                       f"{{ [ -z \"$RT\" ] || flatpak info \"${{RT%%/*}}//${{RT##*/}}\" > /dev/null 2>&1 || "
+                       f"flatpak install --user {flags}flathub \"${{RT%%/*}}//${{RT##*/}}\"; }} && ")
+            flatpak_cmd = f"{flathub}{runtime}flatpak install --user {flags}{bundle}"
         elif cls.answer == "system":
-            flatpak_cmd = f"sudo flatpak install -y ChimeraX-{version}.flatpak"
+            # Without a terminal sudo cannot ask for a password: it fails at once instead (-n)
+            flatpak_cmd = f"sudo {'-n ' if unattended else ''}flatpak install -y ChimeraX-{version}.flatpak"
         else:
             print("Installation cancelled.")
             sys.exit(0)
@@ -186,23 +222,41 @@ class Plugin(pwem.Plugin):
         getchimera_script = os.path.join(
             os.path.dirname(__file__), "getchimera.py")
 
-        extractionDir = finalDir = os.path.join("bin", "ChimeraX")
-        if tarDir:
-            extractionDir = os.path.join("..", tarDir, extractionDir)
-
         chimera_cmds = [
-            ("pip install https://github.com/scipion-em/tk_html_widgets/archive/master.zip", []),
             ("""cd .. &&\
                 python %s %s""" % (getchimera_script, version),
                 "../ChimeraX-%s.flatpak" % version),
+            # Once installed in flatpak, the downloaded bundle (~440 MB) is not needed any more
             (f"""cd .. &&\
                  {flatpak_cmd} &&\
-                 mkdir -p chimerax-{version}/bin &&\
-                 echo 'flatpak run {CHIMERA_FLATPAK_ID} $*'> chimerax-{version}/bin/ChimeraX &&\
-                 chmod +x chimerax-{version}/bin/ChimeraX""", extractionDir)]
+                 {launcher} &&\
+                 rm -f ChimeraX-{version}.flatpak""", extractionDir)]
+        # tk_html_widgets only shows the license window: not needed when the license was accepted beforehand
+        if not license_accepted_beforehand():
+            chimera_cmds.insert(0, ("pip install https://github.com/scipion-em/tk_html_widgets/archive/master.zip", []))
         print("ChimeraX installation commands: %s" % chimera_cmds)
         env.addPackage('chimerax', version=version,
                        tar=VOID_TGZ,
                        default=default,
                        commands=chimera_cmds,
                        )
+
+    @classmethod
+    def defineChimeraXFromPackage(cls, env, version, file, extractionDir, default=False):
+        """ ChimeraX from UCSF's package for this distribution: downloaded (its license accepted as for the
+        flatpak), unpacked in chimerax-<version> with the system libraries it lacks, and run by the launcher
+        chimerax-<version>/bin/ChimeraX. """
+        from scipion.install.funcs import VOID_TGZ
+
+        here = os.path.dirname(__file__)
+        package = os.path.basename(file)
+        print("Installing ChimeraX %s from the package of this distribution: %s" % (version, package))
+        commands = [
+            (f"cd .. && python {os.path.join(here, 'getchimera.py')} {version} {file}", f"../{package}"),
+            # The downloaded package (~450 MB) goes once unpacked
+            (f"cd .. && python {os.path.join(here, 'distro_package.py')} install {version} {package} "
+             f"chimerax-{version}", extractionDir)]
+        # tk_html_widgets only shows the license window: not needed when the license was accepted beforehand
+        if not license_accepted_beforehand():
+            commands.insert(0, ("pip install https://github.com/scipion-em/tk_html_widgets/archive/master.zip", []))
+        env.addPackage('chimerax', version=version, tar=VOID_TGZ, default=default, commands=commands)
